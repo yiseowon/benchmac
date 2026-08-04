@@ -1,0 +1,19 @@
+{
+  "name": "scopesane",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "growth": "node src/growth.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "5.1.0",
+    "express-rate-limit": "8.6.2",
+    "helmet": "8.1.0",
+    "pg": "8.16.3",
+    "stripe": "18.5.0",
+    "zod": "4.1.5"
+  }
+}
