@@ -1,50 +1,31 @@
 import { migrate, pool } from './db.js';
-import { slugify } from './core.js';
-
-const keywords = /freelanc|client|contract|startup|agency|consult|price|salary|remote|project/i;
-const angles = [
-  'A “quick” project is just a normal project wearing a fake moustache.',
-  'If nobody can explain what “done” means, the quote is fiction.',
-  'The cheapest time to discuss scope is before you start. The second cheapest is right now.',
-  'Clients rarely plan to create scope creep. That does not make the extra work free.'
-];
-const getJson = url => fetch(url, { signal: AbortSignal.timeout(8000) }).then(r => {
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return r.json();
-});
-
-async function getStory() {
-  const ids = await getJson('https://hacker-news.firebaseio.com/v0/topstories.json');
-  const items = await Promise.all(ids.slice(0, 40).map(storyId => getJson(`https://hacker-news.firebaseio.com/v0/item/${storyId}.json`).catch(() => null)));
-  const item = items.find(candidate => candidate?.title && keywords.test(candidate.title));
-  if (item) return item;
-  return { id: new Date().toISOString().slice(0, 10), title: 'The brief is not the scope', url: process.env.PUBLIC_URL };
-}
 
 async function postBluesky(text) {
-  if (!process.env.BLUESKY_HANDLE || !process.env.BLUESKY_APP_PASSWORD) return;
-  const auth = await fetch('https://bsky.social/xrpc/com.atproto.server.createSession', { method: 'POST', signal: AbortSignal.timeout(8000), headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identifier: process.env.BLUESKY_HANDLE, password: process.env.BLUESKY_APP_PASSWORD }) }).then(r => r.json());
+  if (!process.env.BLUESKY_HANDLE || !process.env.BLUESKY_APP_PASSWORD) return false;
+  const auth = await fetch('https://bsky.social/xrpc/com.atproto.server.createSession', { method: 'POST', signal: AbortSignal.timeout(8000), headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identifier: process.env.BLUESKY_HANDLE, password: process.env.BLUESKY_APP_PASSWORD }) }).then(response => response.json());
   if (!auth.accessJwt) throw new Error('Bluesky login failed');
-  await fetch('https://bsky.social/xrpc/com.atproto.repo.createRecord', { method: 'POST', signal: AbortSignal.timeout(8000), headers: { authorization: `Bearer ${auth.accessJwt}`, 'content-type': 'application/json' }, body: JSON.stringify({ repo: auth.did, collection: 'app.bsky.feed.post', record: { text, createdAt: new Date().toISOString(), $type: 'app.bsky.feed.post' } }) });
+  const response = await fetch('https://bsky.social/xrpc/com.atproto.repo.createRecord', { method: 'POST', signal: AbortSignal.timeout(8000), headers: { authorization: `Bearer ${auth.accessJwt}`, 'content-type': 'application/json' }, body: JSON.stringify({ repo: auth.did, collection: 'app.bsky.feed.post', record: { text, createdAt: new Date().toISOString(), $type: 'app.bsky.feed.post' } }) });
+  if (!response.ok) throw new Error(`Bluesky HTTP ${response.status}`);
+  return true;
 }
 
 async function postMastodon(text) {
-  if (!process.env.MASTODON_BASE_URL || !process.env.MASTODON_ACCESS_TOKEN) return;
-  await fetch(`${process.env.MASTODON_BASE_URL.replace(/\/$/, '')}/api/v1/statuses`, { method: 'POST', signal: AbortSignal.timeout(8000), headers: { authorization: `Bearer ${process.env.MASTODON_ACCESS_TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ status: text, visibility: 'public' }) });
+  if (!process.env.MASTODON_BASE_URL || !process.env.MASTODON_ACCESS_TOKEN) return false;
+  const response = await fetch(`${process.env.MASTODON_BASE_URL.replace(/\/$/, '')}/api/v1/statuses`, { method: 'POST', signal: AbortSignal.timeout(8000), headers: { authorization: `Bearer ${process.env.MASTODON_ACCESS_TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ status: text, visibility: 'public' }) });
+  if (!response.ok) throw new Error(`Mastodon HTTP ${response.status}`);
+  return true;
 }
 
 await migrate();
-const story = await getStory();
-const day = Math.floor(Date.now() / 86400000);
-const angle = angles[day % angles.length];
-const title = `${angle} A note on “${story.title}”`;
-const slug = `${new Date().toISOString().slice(0, 10)}-${slugify(story.title)}`;
-const body = `${angle}\n\nThe useful question is not whether the work sounds easy. It is whether both sides can list the deliverables, revision limit, and definition of done without hand-waving. If they cannot, pad the quote or narrow the scope. Preferably both.`;
-const inserted = await pool.query('INSERT INTO posts(slug,title,body,source_url) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING slug', [slug, title, body, story.url || `https://news.ycombinator.com/item?id=${story.id}`]);
-if (inserted.rowCount) {
-  const url = `${process.env.PUBLIC_URL}/notes/${slug}`;
-  const social = `${angle}\n\nWrote this after seeing “${story.title}”. ${url}`.slice(0, 290);
-  await Promise.allSettled([postBluesky(social), postMastodon(social)]);
-  console.log(`Published ${url}`);
-} else console.log('Today’s post already exists');
+const { rows } = await pool.query('SELECT * FROM benchmark_runs WHERE announced_at IS NULL ORDER BY measured_at ASC LIMIT 1');
+const run = rows[0];
+if (!run) console.log('No new run to announce');
+else {
+  const jsonNote = run.strict_json ? 'It followed the JSON instruction too.' : 'Correct answer, ignored the “JSON only” bit. Speed is not obedience.';
+  const text = `${run.model_name} (${run.quant}) just ran at ${Number(run.generation_tps).toFixed(1)} tok/s on a ${run.chip} with ${run.memory_gb} GB. ${jsonNote}\n\n${process.env.PUBLIC_URL}/models/${run.model_slug}`.slice(0, 500);
+  const results = await Promise.allSettled([postBluesky(text), postMastodon(text)]);
+  const posted = results.some(result => result.status === 'fulfilled' && result.value === true);
+  if (posted) await pool.query('UPDATE benchmark_runs SET announced_at=now() WHERE run_id=$1', [run.run_id]);
+  console.log(posted ? `Announced ${run.run_id}` : 'Social credentials not configured');
+}
 await pool.end();

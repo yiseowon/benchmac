@@ -1,0 +1,23 @@
+{
+  "qwen-2-5-0-5b-instruct": {
+    "name": "Qwen 2.5 0.5B Instruct",
+    "repo": "bartowski/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M",
+    "quant": "Q4_K_M",
+    "context_limit": 32768,
+    "kv_bytes_per_token": 12288
+  },
+  "qwen-2-5-1-5b-instruct": {
+    "name": "Qwen 2.5 1.5B Instruct",
+    "repo": "bartowski/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M",
+    "quant": "Q4_K_M",
+    "context_limit": 32768,
+    "kv_bytes_per_token": 28672
+  },
+  "qwen-2-5-3b-instruct": {
+    "name": "Qwen 2.5 3B Instruct",
+    "repo": "bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M",
+    "quant": "Q4_K_M",
+    "context_limit": 32768,
+    "kv_bytes_per_token": 36864
+  }
+}
