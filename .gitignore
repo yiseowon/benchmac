@@ -1,5 +1,7 @@
 .env
 node_modules/
+__pycache__/
+*.pyc
 npm-debug.log*
 outputs/
 work/
